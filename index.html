@@ -1,0 +1,154 @@
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Fingerprint Capture</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.5.0/dist/tf.min.js"></script>
+<style>
+body {
+    font-family: 'Segoe UI', sans-serif;
+    margin: 0;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+h2 {
+    margin-bottom: 20px;
+    text-shadow: 1px 1px 3px rgba(0,0,0,0.4);
+}
+
+.card {
+    background: rgba(255,255,255,0.1);
+    padding: 20px;
+    border-radius: 15px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+video, canvas {
+    border-radius: 12px;
+    border: 2px solid #fff;
+    max-width: 100%;
+    margin-bottom: 10px;
+}
+
+button {
+    background-color: #fff;
+    color: #764ba2;
+    border: none;
+    border-radius: 8px;
+    padding: 12px 24px;
+    font-size: 16px;
+    margin: 5px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+}
+
+button:hover {
+    background-color: #764ba2;
+    color: #fff;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+/* Footer style */
+footer {
+    margin-top: auto;
+    padding: 10px 0;
+    text-align: center;
+    font-size: 14px;
+    color: #fff;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+}
+</style>
+</head>
+<body>
+
+<div class="card">
+    <video id="video" width="640" height="480" autoplay playsinline></video>
+    <canvas id="canvas" width="640" height="480"></canvas>
+    <div>
+        <button id="capture">Capture Finger Area</button>
+        <button id="process">Process Fingerprint</button>
+        <button id="save">Save Fingerprint PNG</button>
+        <button id="flash">Toggle Flash</button>
+    </div>
+</div>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let stream;
+let torchOn = false;
+let capturedFrame = null;
+
+// Camera access
+navigator.mediaDevices.getUserMedia({
+    video: { facingMode: "environment", width:{ideal:1280}, height:{ideal:720} }
+})
+.then(s => { stream = s; video.srcObject = stream; })
+.catch(err => console.error(err));
+
+// Torch toggle
+document.getElementById('flash').addEventListener('click', async ()=>{
+    if(!stream) return;
+    const track = stream.getVideoTracks()[0];
+    const cap = track.getCapabilities();
+    if(cap.torch){
+        torchOn = !torchOn;
+        await track.applyConstraints({ advanced:[{torch: torchOn}] });
+    } else alert('Torch not supported');
+});
+
+// Capture finger area
+document.getElementById('capture').addEventListener('click', ()=>{
+    ctx.drawImage(video,0,0,canvas.width,canvas.height);
+    capturedFrame = ctx.getImageData(0,0,canvas.width,canvas.height);
+    alert("Captured finger area");
+});
+
+// Process fingerprint
+document.getElementById('process').addEventListener('click', async ()=>{
+    if(!capturedFrame) return alert("Capture finger area first!");
+
+    let tfImg = tf.browser.fromPixels(capturedFrame).toFloat().div(255);
+    let gray = tf.mean(tfImg,2).expandDims(2);
+
+    let edges = tf.image.sobelEdges(gray);
+    let gx = edges.slice([0,0,0,0],[1,canvas.height,canvas.width,1]).squeeze();
+    let gy = edges.slice([0,0,0,1],[1,canvas.height,canvas.width,1]).squeeze();
+    let mag = tf.sqrt(tf.add(tf.square(gx), tf.square(gy)));
+
+    let normalized = mag.div(mag.max()).mul(255).toInt();
+    const finalData = await tf.browser.toPixels(normalized);
+    const imgData = new ImageData(new Uint8ClampedArray(finalData), canvas.width, canvas.height);
+    ctx.putImageData(imgData, 0, 0);
+
+    alert("Fingerprint processing complete!");
+});
+
+// Save canvas
+document.getElementById('save').addEventListener('click', ()=>{
+    const link = document.createElement('a');
+    link.href = canvas.toDataURL('image/png');
+    link.download = 'fingerprint_ai.png';
+    link.click();
+});
+</script>
+
+<!-- Footer -->
+<footer>
+    Humayun Shariar Himu
+</footer>
+
+</body>
+</html>
